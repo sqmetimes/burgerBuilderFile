@@ -1,0 +1,302 @@
+local burgerModule = {}
+local plr = game.Players.LocalPlayer
+local plrGUI = plr.PlayerGui
+local ss = game:GetService("SoundService")
+
+-- keeps track of what toppings are on the burger
+burgerModule.burgerStack = {}
+
+-- whether the burger is finished (top bun added)
+burgerModule.burgerFinished = false
+
+-- main UI frame
+local mainFrame = plrGUI.BurgerBuilderUI.MainFrame
+mainFrame.Visible = false  -- hide initially
+
+-- grab the build frame and reference image once
+local buildFrame = mainFrame.burgerFrame.mainBuildFrame.Build
+local referenceTemplate = buildFrame:WaitForChild("Reference")
+
+-- grab the multiplier totals
+local multiplierFrame = mainFrame.MultiplierCategories.MultiplierFrame
+local extrasMultiplierTotal = multiplierFrame.ExtrasMultiplierTotal
+local meatsMultiplierTotal = multiplierFrame.MeatMultiplierTotal
+local saucesMultiplierTotal = multiplierFrame.SauceMultiplierTotal
+local vegesMultiplierTotal = multiplierFrame.VegeMultiplierTotal
+
+-- collect all stock buttons at the start
+local stockButtons = {}
+for _, category in pairs(mainFrame.stockFrames:GetChildren()) do
+	if category:IsA("Frame") then
+		for _, item in pairs(category.StockItems:GetChildren()) do
+			if item:IsA("TextButton") then
+				table.insert(stockButtons, item)
+			end
+		end
+	end
+end
+
+-- put an item back in stock (used when clearing)
+function burgerModule.addStock(item, category)
+	for _, v in pairs(mainFrame.stockFrames:GetChildren()) do
+		if v.Name == category then
+			for _, x in pairs(v.StockItems:GetChildren()) do
+				if x:IsA("TextButton") and x.Name == item then
+					x:SetAttribute("stock", x:GetAttribute("stock") + 1)
+				end
+			end
+		end
+	end
+end
+
+-- add a topping visually and update values
+function burgerModule.addTopping(item)
+	ss.AddTopping:Play() -- sound
+
+	-- make a copy of the reference image for this topping
+	local referenceC = referenceTemplate:Clone()
+	referenceC.Name = item.Name
+	referenceC.Parent = buildFrame
+	referenceC.Visible = true
+	referenceC.Image = item:GetAttribute("ImageID")
+
+	-- decrease stock
+	item:SetAttribute("stock", item:GetAttribute("stock") - 1)
+
+	-- update multiplier totals depending on the type
+	local multiplier = item:GetAttribute("Multiplier")
+	if item.Name == "Bun2" then
+		mainFrame.BasePrice:SetAttribute("BasePrice", item:GetAttribute("BasePrice"))
+	elseif item.Name == "Pickle" or item.Name == "Cheese" then
+		extrasMultiplierTotal:SetAttribute("MultiplierTotal", extrasMultiplierTotal:GetAttribute("MultiplierTotal") + multiplier)
+	elseif item.Name == "Meat" then
+		meatsMultiplierTotal:SetAttribute("MultiplierTotal", meatsMultiplierTotal:GetAttribute("MultiplierTotal") + multiplier)
+	elseif item.Name == "Chipotle" or item.Name == "Ketchup" then
+		saucesMultiplierTotal:SetAttribute("MultiplierTotal", saucesMultiplierTotal:GetAttribute("MultiplierTotal") + multiplier)
+	elseif item.Name == "Lettuce" then
+		vegesMultiplierTotal:SetAttribute("MultiplierTotal", vegesMultiplierTotal:GetAttribute("MultiplierTotal") + multiplier)
+	else
+		print("no one cares") 
+	end
+end
+
+-- check if a topping can be added
+function burgerModule.runChecksForTopping(item)
+	print(#burgerModule.burgerStack)
+	print(item.Name)
+
+	-- stop if no stock left
+	if item:GetAttribute("stock") <= 0 then
+		ss.Error:Play()
+		return
+	end
+
+	-- first item has to be bottom bun
+	if #burgerModule.burgerStack == 0 then
+		if item.Name == "Bun2" then
+			table.insert(burgerModule.burgerStack, item.Name)
+			burgerModule.addTopping(item)
+		else
+			ss.Error:Play()
+		end
+		return
+	end
+
+	-- burger in progress
+	if #burgerModule.burgerStack >= 1 and #burgerModule.burgerStack <= 7 and not burgerModule.burgerFinished then
+		if item.Name == "Bun1" then
+			table.insert(burgerModule.burgerStack, item.Name)
+			burgerModule.addTopping(item)
+			burgerModule.burgerFinished = true
+		elseif item.Name == "Bun2" then
+			ss.Error:Play() -- can’t add another bottom bun
+		else
+			table.insert(burgerModule.burgerStack, item.Name)
+			burgerModule.addTopping(item)
+		end
+	else
+		ss.Error:Play() -- too many toppings or already finished
+	end
+end
+
+-- connect all stock buttons
+for _, item in ipairs(stockButtons) do
+	item.MouseButton1Down:Connect(function()
+		burgerModule.runChecksForTopping(item)
+	end)
+end
+
+-- show multipliers on each stock button at start
+for _, item in ipairs(stockButtons) do
+	item:WaitForChild("ItemMultiplier").Text = tostring(item:GetAttribute("Multiplier"))
+end
+
+-- open a specific category
+function burgerModule.OpenCategory(category)
+	ss.CategoryClick:Play()
+	mainFrame.CategoryFrame.Visible = false
+	mainFrame.BackButton.Visible = true
+
+	-- hide everything first
+	mainFrame.stockFrames.bunStockFrame.Visible = false
+	mainFrame.stockFrames.vegetableStockFrame.Visible = false
+	mainFrame.stockFrames.sauceStockFrame.Visible = false
+	mainFrame.stockFrames.extraStockFrame.Visible = false
+	mainFrame.stockFrames.meatStockFrame.Visible = false
+
+	-- show only the selected one
+	if category == "Buns" then
+		mainFrame.stockFrames.bunStockFrame.Visible = true
+	elseif category == "Meats" then
+		mainFrame.stockFrames.meatStockFrame.Visible = true
+	elseif category == "Extras" then
+		mainFrame.stockFrames.extraStockFrame.Visible = true
+	elseif category == "Vegetables" then
+		mainFrame.stockFrames.vegetableStockFrame.Visible = true
+	elseif category == "Sauces" then
+		mainFrame.stockFrames.sauceStockFrame.Visible = true
+	end
+end
+
+-- activate the UI and connect category buttons
+function burgerModule.activateUI()
+	mainFrame.Visible = true
+	referenceTemplate.Visible = false
+
+	local categories = mainFrame.CategoryFrame.Categories
+	categories.BunsCategory.MouseButton1Down:Connect(function() burgerModule.OpenCategory("Buns") end)
+	categories.MeatCategory.MouseButton1Down:Connect(function() burgerModule.OpenCategory("Meats") end)
+	categories.ExtraCategory.MouseButton1Down:Connect(function() burgerModule.OpenCategory("Extras") end)
+	categories.SauceCategory.MouseButton1Down:Connect(function() burgerModule.OpenCategory("Sauces") end)
+	categories.VegetablesCategory.MouseButton1Down:Connect(function() burgerModule.OpenCategory("Vegetables") end)
+end
+
+-- back button
+mainFrame.BackButton.MouseButton1Down:Connect(function()
+	mainFrame.BackButton.Visible = false
+	ss.Back:Play()
+
+	for _, v in pairs(mainFrame.stockFrames:GetChildren()) do
+		if v:IsA("Frame") then
+			v.Visible = false
+		end
+	end
+
+	mainFrame.CategoryFrame.Visible = true
+end)
+
+-- exit button
+mainFrame.ExitButton.MouseButton1Down:Connect(function()
+	mainFrame.Visible = false
+	ss.OpenStove:Stop()
+	ss.Exit:Play()
+end)
+
+-- update base price label live
+mainFrame.BasePrice:GetAttributeChangedSignal("BasePrice"):Connect(function()
+	mainFrame.BasePrice.Text = "Base Price: ".. mainFrame.BasePrice:GetAttribute("BasePrice")
+end)
+
+-- update stock labels live
+for _, item in ipairs(stockButtons) do
+	item:GetAttributeChangedSignal("stock"):Connect(function()
+		item:WaitForChild("ItemStock").Text = tostring(item:GetAttribute("stock"))
+	end)
+end
+
+-- update multiplier labels live
+local function connectMultiplierLabel(frame, name)
+	frame:GetAttributeChangedSignal("MultiplierTotal"):Connect(function()
+		frame.Text = "Total "..name.." Multiplier: ".. tostring(frame:GetAttribute("MultiplierTotal"))
+	end)
+end
+
+connectMultiplierLabel(extrasMultiplierTotal, "Extras")
+connectMultiplierLabel(meatsMultiplierTotal, "Meats")
+connectMultiplierLabel(saucesMultiplierTotal, "Sauces")
+connectMultiplierLabel(vegesMultiplierTotal, "Vegetables")
+
+-- update base price in multiplier frame
+multiplierFrame:GetAttributeChangedSignal("BasePrice"):Connect(function()
+	mainFrame.BasePrice.Text = "Base Price: ".. mainFrame.BasePrice:GetAttribute("BasePrice")
+end)
+
+-- finish burger
+mainFrame.FinishButton.MouseButton1Down:Connect(function()
+	if burgerModule.burgerFinished then
+		ss.OpenStove:Stop()
+		ss.Finish:Play()
+
+		-- clear burger stack
+		table.clear(burgerModule.burgerStack)
+
+		-- apply multipliers
+		for _, v in pairs(multiplierFrame:GetChildren()) do
+			if v:IsA("TextButton") and v:GetAttribute("MultiplierTotal") > 0 then
+				mainFrame.BasePrice:SetAttribute("BasePrice", math.floor(mainFrame.BasePrice:GetAttribute("BasePrice") * v:GetAttribute("MultiplierTotal")))
+			end
+		end
+
+		burgerModule.burgerFinished = false
+		task.wait(1)
+		table.clear(burgerModule.burgerStack)
+		mainFrame.Visible = false
+
+		-- remove topping images
+		for _, v in pairs(buildFrame:GetChildren()) do
+			if v:IsA("ImageLabel") and v.Name ~= "Reference" then
+				v:Destroy()
+			end
+		end
+
+		-- reset base price and multipliers
+		mainFrame.BasePrice:SetAttribute("BasePrice", 0)
+		for _, v in pairs(multiplierFrame:GetChildren()) do
+			if v:IsA("TextButton") then
+				v:SetAttribute("MultiplierTotal", 0)
+			end
+		end
+	end
+end)
+
+-- clear burger button
+mainFrame.ClearButton.MouseButton1Down:Connect(function()
+	burgerModule.burgerFinished = false
+	ss.Clear:Play()
+
+	-- reset base price
+	mainFrame.BasePrice:SetAttribute("BasePrice", 0)
+
+	-- return all items to stock
+	for _, itemName in ipairs(burgerModule.burgerStack) do
+		for _, stockItem in ipairs(stockButtons) do
+			if stockItem.Name == itemName then
+				stockItem:SetAttribute("stock", stockItem:GetAttribute("stock") + 1)
+			end
+		end
+	end
+
+	table.clear(burgerModule.burgerStack)
+
+	-- reset multipliers
+	for _, v in pairs(multiplierFrame:GetChildren()) do
+		if v:IsA("TextButton") then
+			v:SetAttribute("MultiplierTotal", 0)
+		end
+	end
+
+	-- remove topping images
+	for _, v in pairs(buildFrame:GetChildren()) do
+		if v:IsA("ImageLabel") and v.Name ~= "Reference" then
+			v:Destroy()
+		end
+	end
+end)
+
+-- start UI
+function burgerModule.main()
+	ss.OpenStove:Play()
+	burgerModule.activateUI()
+end
+
+return burgerModule
